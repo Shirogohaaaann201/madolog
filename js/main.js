@@ -1,6 +1,11 @@
 import { bindBottomSheetEvents, renderBottomSheet } from './bottomSheet.js';
 import { bindEditorPanelEvents, renderEditorPanel } from './editorPanel.js';
-import { bindMapEvents, renderMapView } from './mapView.js';
+import {
+  bindFloorTabsEvents,
+  bindMapEvents,
+  renderFloorTabs,
+  renderMapView
+} from './mapView.js';
 import {
   bindSettingsModalEvents,
   openAddStandaloneModal,
@@ -16,6 +21,7 @@ const btnAddStandalone = document.getElementById('btn-add-standalone');
 const legendBar = document.getElementById('legend-bar');
 
 const editorPanel = document.getElementById('editor-panel');
+const floorTabs = document.getElementById('floor-tabs');
 const floorGrid = document.getElementById('floor-grid');
 const standaloneGrid = document.getElementById('standalone-grid');
 
@@ -36,6 +42,7 @@ function renderAll() {
   legendBar.classList.toggle('hidden', isEdit);
 
   renderEditorPanel(editorPanel);
+  renderFloorTabs(floorTabs);
   renderMapView(floorGrid);
   renderStandaloneView(standaloneGrid);
   renderBottomSheet(bottomSheet, sheetBackdrop);
@@ -55,6 +62,7 @@ btnSettings.addEventListener('click', () => setSettingsOpen(true));
 btnAddStandalone.addEventListener('click', () => openAddStandaloneModal());
 
 bindEditorPanelEvents(editorPanel);
+bindFloorTabsEvents(floorTabs);
 bindMapEvents(floorGrid);
 bindStandaloneEvents(standaloneGrid);
 bindBottomSheetEvents(bottomSheet, sheetBackdrop);

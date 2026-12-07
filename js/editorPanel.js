@@ -1,11 +1,14 @@
 import { FURNITURE_ICON_KEYS, ICON_DEFINITIONS, renderIconSvg } from './icons.js';
 import {
   addRoom,
+  deleteFloor,
   deleteRoom,
+  getRoomsForFloor,
   setActiveRoomId,
   setEditTool,
   setFurnitureDraft,
   state,
+  updateFloor,
   updateRoom
 } from './state.js';
 import { escapeHtml, ROOM_COLORS } from './utils.js';
@@ -20,10 +23,13 @@ export function renderEditorPanel(panelEl) {
 
   panelEl.classList.remove('hidden');
 
+  const activeFloor =
+    (state.data.floors || []).find((f) => f.id === state.activeFloorId) || null;
+  const floorRooms = getRoomsForFloor(state.activeFloorId);
   const activeRoom =
-    state.data.rooms.find((r) => r.id === state.activeRoomId) || null;
+    floorRooms.find((r) => r.id === state.activeRoomId) || null;
 
-  const roomChipsHtml = state.data.rooms
+  const roomChipsHtml = floorRooms
     .map((r) => {
       const isActive = r.id === state.activeRoomId && state.editTool === 'paint';
       return `
@@ -99,7 +105,20 @@ export function renderEditorPanel(panelEl) {
     `;
   }
 
+  const floorControlsHtml = activeFloor
+    ? `
+      <div class="editor-subform" style="justify-content:space-between;">
+        <div style="display:flex; align-items:center; gap:6px;">
+          <span style="font-weight:600;">編集中のフロア:</span>
+          <input type="text" id="edit-floor-name" value="${escapeHtml(activeFloor.name)}" aria-label="フロア名" style="width:96px;" />
+        </div>
+        ${state.data.floors.length > 1 ? `<button type="button" class="btn-danger-ghost" data-action="delete-active-floor">このフロアを削除</button>` : ''}
+      </div>
+    `
+    : '';
+
   panelEl.innerHTML = `
+    ${floorControlsHtml}
     <div class="editor-tools-row">
       <button type="button" class="tool-btn ${state.editTool === 'paint' ? 'is-active' : ''}" data-action="tool-paint">
         部屋を塗る
@@ -139,6 +158,8 @@ export function bindEditorPanelEvents(panelEl) {
       updateRoom(state.activeRoomId, { color: btn.dataset.color });
     } else if (action === 'delete-active-room' && state.activeRoomId) {
       deleteRoom(state.activeRoomId);
+    } else if (action === 'delete-active-floor' && state.activeFloorId) {
+      deleteFloor(state.activeFloorId);
     } else if (action === 'pick-furniture-icon') {
       const iconKey = btn.dataset.icon;
       const label = ICON_DEFINITIONS[iconKey]?.label || state.furnitureDraft.name;
@@ -149,6 +170,8 @@ export function bindEditorPanelEvents(panelEl) {
   panelEl.addEventListener('change', (e) => {
     if (e.target.id === 'edit-room-name' && state.activeRoomId) {
       updateRoom(state.activeRoomId, { name: e.target.value });
+    } else if (e.target.id === 'edit-floor-name' && state.activeFloorId) {
+      updateFloor(state.activeFloorId, { name: e.target.value });
     }
   });
 

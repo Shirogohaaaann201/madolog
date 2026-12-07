@@ -1,11 +1,16 @@
 import { renderIconSvg } from './icons.js';
 import {
+  addFloor,
   deleteItem,
   eraseCell,
+  getFurnitureForFloor,
+  getRoomAt,
+  getRoomsForFloor,
   getTasksForTarget,
   openTargetSheet,
   paintCell,
   placeFurnitureAt,
+  setActiveFloorId,
   state
 } from './state.js';
 import { escapeHtml, getTargetSummary } from './utils.js';
@@ -13,22 +18,78 @@ import { escapeHtml, getTargetSummary } from './utils.js';
 let isPointerDown = false;
 let lastPaintedKey = null;
 
-function buildCellLookups(data) {
+function hasFloorDueTask(floorId) {
+  const rooms = getRoomsForFloor(floorId);
+  const furns = getFurnitureForFloor(floorId);
+  for (const r of rooms) {
+    const sum = getTargetSummary(getTasksForTarget('room', r.id));
+    if (sum.status === 'due') return true;
+  }
+  for (const f of furns) {
+    const sum = getTargetSummary(getTasksForTarget('item', f.id));
+    if (sum.status === 'due') return true;
+  }
+  return false;
+}
+
+export function renderFloorTabs(tabsEl) {
+  const floors = [...(state.data.floors || [])].sort(
+    (a, b) => (a.order || 0) - (b.order || 0)
+  );
+  const nextLabel = `${floors.length + 1}階`;
+
+  const tabsHtml = floors
+    .map((f) => {
+      const isActive = f.id === state.activeFloorId;
+      const hasDue = hasFloorDueTask(f.id);
+      return `
+        <button type="button" class="floor-tab-btn ${isActive ? 'is-active' : ''}" role="tab" aria-selected="${isActive}" data-floor-id="${escapeHtml(f.id)}">
+          <span>${escapeHtml(f.name)}</span>
+          ${hasDue ? '<span class="floor-due-dot" title="そろそろかも"></span>' : ''}
+        </button>
+      `;
+    })
+    .join('');
+
+  tabsEl.innerHTML = `
+    ${tabsHtml}
+    <button type="button" class="floor-add-btn" data-action="add-floor">+ ${escapeHtml(nextLabel)}を追加</button>
+  `;
+}
+
+export function bindFloorTabsEvents(tabsEl) {
+  tabsEl.addEventListener('click', (e) => {
+    const addBtn = e.target.closest('[data-action="add-floor"]');
+    if (addBtn) {
+      addFloor();
+      return;
+    }
+    const tabBtn = e.target.closest('.floor-tab-btn');
+    if (tabBtn && tabBtn.dataset.floorId) {
+      setActiveFloorId(tabBtn.dataset.floorId);
+    }
+  });
+}
+
+function buildCellLookups(floorId) {
+  const floorRooms = getRoomsForFloor(floorId);
+  const floorItems = getFurnitureForFloor(floorId);
+
   const roomByKey = new Map();
-  for (const room of data.rooms) {
+  for (const room of floorRooms) {
     for (const c of room.cells) {
       roomByKey.set(`${c.x},${c.y}`, room);
     }
   }
 
   const furnitureByKey = new Map();
-  for (const item of data.items) {
-    if (item.type === 'furniture' && item.position) {
+  for (const item of floorItems) {
+    if (item.position) {
       furnitureByKey.set(`${item.position.x},${item.position.y}`, item);
     }
   }
 
-  return { roomByKey, furnitureByKey };
+  return { floorRooms, floorItems, roomByKey, furnitureByKey };
 }
 
 function getRoomLabelAnchors(rooms, furnitureByKey) {
@@ -67,22 +128,20 @@ export function renderMapView(gridEl) {
   gridEl.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
   gridEl.classList.toggle('is-edit-mode', isEdit);
 
-  const { roomByKey, furnitureByKey } = buildCellLookups(state.data);
-  const labelAnchors = getRoomLabelAnchors(state.data.rooms, furnitureByKey);
+  const { floorRooms, floorItems, roomByKey, furnitureByKey } = buildCellLookups(state.activeFloorId);
+  const labelAnchors = getRoomLabelAnchors(floorRooms, furnitureByKey);
 
   // 各部屋・家具のサマリーを事前計算
   const roomSummaries = new Map();
-  for (const room of state.data.rooms) {
+  for (const room of floorRooms) {
     const tasks = getTasksForTarget('room', room.id);
     roomSummaries.set(room.id, getTargetSummary(tasks));
   }
 
   const itemSummaries = new Map();
-  for (const item of state.data.items) {
-    if (item.type === 'furniture') {
-      const tasks = getTasksForTarget('item', item.id);
-      itemSummaries.set(item.id, getTargetSummary(tasks));
-    }
+  for (const item of floorItems) {
+    const tasks = getTasksForTarget('item', item.id);
+    itemSummaries.set(item.id, getTargetSummary(tasks));
   }
 
   const wallColor = 'rgba(51, 65, 85, 0.28)';
@@ -230,9 +289,7 @@ export function bindMapEvents(gridEl) {
     if (!cellEl) return;
     const x = Number(cellEl.dataset.x);
     const y = Number(cellEl.dataset.y);
-    const room = state.data.rooms.find((r) =>
-      r.cells.some((c) => c.x === x && c.y === y)
-    );
+    const room = getRoomAt(x, y, state.activeFloorId);
     if (room) {
       openTargetSheet('room', room.id);
     }

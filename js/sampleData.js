@@ -19,11 +19,18 @@ function makeRectCells(x1, y1, x2, y2) {
 
 export function createSampleData() {
   return {
-    version: '1.0.0',
+    version: '1.1.0',
     gridConfig: {
       cols: 12,
       rows: 16
     },
+    floors: [
+      {
+        id: 'floor_1',
+        name: '1階',
+        order: 1
+      }
+    ],
     rooms: [
       {
         id: 'room_living',

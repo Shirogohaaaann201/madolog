@@ -3,24 +3,56 @@ import { formatDateInputValue } from './utils.js';
 
 const STORAGE_KEY = 'madolog_data_v1';
 
+export function migrateAppData(obj) {
+  if (!obj || typeof obj !== 'object') return obj;
+
+  if (!Array.isArray(obj.floors) || obj.floors.length === 0) {
+    obj.floors = [{ id: 'floor_1', name: '1階', order: 1 }];
+  }
+
+  const defaultFloorId = obj.floors[0].id;
+  const roomFloorMap = new Map();
+
+  for (const room of obj.rooms || []) {
+    if (!room.floorId) {
+      room.floorId = defaultFloorId;
+    }
+    roomFloorMap.set(room.id, room.floorId);
+  }
+
+  for (const item of obj.items || []) {
+    if (item.type === 'furniture') {
+      if (!item.floorId) {
+        item.floorId = (item.roomId && roomFloorMap.get(item.roomId)) || defaultFloorId;
+      }
+    } else {
+      item.floorId = null;
+    }
+  }
+
+  obj.version = '1.1.0';
+  return obj;
+}
+
 export function loadData() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      const sample = createSampleData();
+      const sample = migrateAppData(createSampleData());
       saveData(sample);
       return { data: sample, isFirstLaunch: true };
     }
     const parsed = JSON.parse(raw);
     if (!isValidAppData(parsed)) {
-      const sample = createSampleData();
+      const sample = migrateAppData(createSampleData());
       saveData(sample);
       return { data: sample, isFirstLaunch: true };
     }
-    return { data: parsed, isFirstLaunch: false };
+    const migrated = migrateAppData(parsed);
+    return { data: migrated, isFirstLaunch: false };
   } catch (err) {
     console.warn('Failed to load from localStorage, falling back to sample:', err);
-    const sample = createSampleData();
+    const sample = migrateAppData(createSampleData());
     return { data: sample, isFirstLaunch: true };
   }
 }

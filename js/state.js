@@ -1,17 +1,20 @@
 import { createSampleData } from './sampleData.js';
-import { isValidAppData, loadData, saveData } from './storage.js';
+import { isValidAppData, loadData, migrateAppData, saveData } from './storage.js';
 import { generateId, ROOM_COLORS } from './utils.js';
 
 const listeners = new Set();
 
 const initial = loadData();
+const initialFloorId = initial.data.floors[0]?.id || 'floor_1';
 
 export const state = {
   data: initial.data,
   isFirstLaunch: initial.isFirstLaunch,
   mode: 'view', // 'view' | 'edit'
   editTool: 'paint', // 'paint' | 'erase' | 'furniture'
-  activeRoomId: initial.data.rooms[0]?.id || null,
+  activeFloorId: initialFloorId,
+  activeRoomId:
+    initial.data.rooms.find((r) => r.floorId === initialFloorId)?.id || null,
   furnitureDraft: {
     name: '新しい家具',
     icon: 'sparkles'
@@ -51,11 +54,94 @@ export function setMode(mode) {
   state.mode = mode;
   if (mode === 'edit') {
     state.selectedTarget = null;
-    if (!state.activeRoomId && state.data.rooms.length > 0) {
-      state.activeRoomId = state.data.rooms[0].id;
+    const floorRooms = getRoomsForFloor(state.activeFloorId);
+    if (!floorRooms.some((r) => r.id === state.activeRoomId)) {
+      state.activeRoomId = floorRooms[0]?.id || null;
     }
   }
   notify(false);
+}
+
+export function getRoomsForFloor(floorId = state.activeFloorId) {
+  return state.data.rooms.filter((r) => (r.floorId || 'floor_1') === floorId);
+}
+
+export function getFurnitureForFloor(floorId = state.activeFloorId) {
+  return state.data.items.filter(
+    (i) => i.type === 'furniture' && (i.floorId || 'floor_1') === floorId
+  );
+}
+
+export function setActiveFloorId(floorId) {
+  if (!state.data.floors.some((f) => f.id === floorId)) return;
+  state.activeFloorId = floorId;
+  state.selectedTarget = null;
+  const floorRooms = getRoomsForFloor(floorId);
+  state.activeRoomId = floorRooms[0]?.id || null;
+  notify(false);
+}
+
+export function addFloor(customName) {
+  const floors = state.data.floors;
+  const nextNum = floors.length + 1;
+  const name = (customName || `${nextNum}階`).trim();
+  const maxOrder = floors.reduce((m, f) => Math.max(m, f.order || 0), 0);
+  const newFloor = {
+    id: generateId('floor'),
+    name,
+    order: maxOrder + 1
+  };
+  floors.push(newFloor);
+  state.activeFloorId = newFloor.id;
+  state.activeRoomId = null;
+  state.selectedTarget = null;
+  notify(true);
+  showToast(`「${name}」を追加しました`);
+  return newFloor;
+}
+
+export function updateFloor(floorId, patch) {
+  const floor = state.data.floors.find((f) => f.id === floorId);
+  if (!floor) return;
+  if (typeof patch.name === 'string' && patch.name.trim()) {
+    floor.name = patch.name.trim();
+  }
+  notify(true);
+}
+
+export function deleteFloor(floorId) {
+  if (state.data.floors.length <= 1) {
+    showToast('最後のフロアは削除できません');
+    return;
+  }
+  const removedRoomIds = new Set(
+    state.data.rooms.filter((r) => r.floorId === floorId).map((r) => r.id)
+  );
+  const removedItemIds = new Set(
+    state.data.items
+      .filter((i) => i.type === 'furniture' && i.floorId === floorId)
+      .map((i) => i.id)
+  );
+
+  state.data.floors = state.data.floors.filter((f) => f.id !== floorId);
+  state.data.rooms = state.data.rooms.filter((r) => r.floorId !== floorId);
+  state.data.items = state.data.items.filter(
+    (i) => !(i.type === 'furniture' && i.floorId === floorId)
+  );
+  state.data.tasks = state.data.tasks.filter(
+    (t) =>
+      !(t.targetType === 'room' && removedRoomIds.has(t.targetId)) &&
+      !(t.targetType === 'item' && removedItemIds.has(t.targetId))
+  );
+
+  if (state.activeFloorId === floorId) {
+    state.activeFloorId = state.data.floors[0]?.id || null;
+    const floorRooms = getRoomsForFloor(state.activeFloorId);
+    state.activeRoomId = floorRooms[0]?.id || null;
+  }
+  state.selectedTarget = null;
+  notify(true);
+  showToast('フロアを削除しました');
 }
 
 export function setEditTool(tool) {
@@ -89,16 +175,15 @@ export function setSettingsOpen(open) {
   notify(false);
 }
 
-export function getRoomAt(x, y) {
-  return state.data.rooms.find((r) =>
+export function getRoomAt(x, y, floorId = state.activeFloorId) {
+  return getRoomsForFloor(floorId).find((r) =>
     r.cells.some((c) => c.x === x && c.y === y)
   ) || null;
 }
 
-export function getFurnitureAt(x, y) {
-  return state.data.items.find(
+export function getFurnitureAt(x, y, floorId = state.activeFloorId) {
+  return getFurnitureForFloor(floorId).find(
     (item) =>
-      item.type === 'furniture' &&
       item.position &&
       item.position.x === x &&
       item.position.y === y
@@ -174,10 +259,12 @@ export function deleteTask(taskId) {
 
 export function addRoom(name, color) {
   const cleanName = name.trim() || '新しい部屋';
+  const floorRooms = getRoomsForFloor(state.activeFloorId);
   const room = {
     id: generateId('room'),
+    floorId: state.activeFloorId,
     name: cleanName,
-    color: color || ROOM_COLORS[state.data.rooms.length % ROOM_COLORS.length].value,
+    color: color || ROOM_COLORS[floorRooms.length % ROOM_COLORS.length].value,
     cells: []
   };
   state.data.rooms.push(room);
@@ -211,7 +298,8 @@ export function deleteRoom(roomId) {
     }
   });
   if (state.activeRoomId === roomId) {
-    state.activeRoomId = state.data.rooms[0]?.id || null;
+    const floorRooms = getRoomsForFloor(state.activeFloorId);
+    state.activeRoomId = floorRooms[0]?.id || null;
   }
   notify(true);
   showToast('部屋を削除しました');
@@ -221,14 +309,15 @@ export function paintCell(x, y, roomId = state.activeRoomId) {
   if (!roomId) return false;
   const targetRoom = state.data.rooms.find((r) => r.id === roomId);
   if (!targetRoom) return false;
+  const floorId = targetRoom.floorId || state.activeFloorId;
 
   // すでにこの部屋に塗られている場合はスキップ
   if (targetRoom.cells.some((c) => c.x === x && c.y === y)) {
     return false;
   }
 
-  // 他の部屋から該当セルを除去
-  for (const r of state.data.rooms) {
+  // 同じフロア内の他の部屋から該当セルを除去
+  for (const r of getRoomsForFloor(floorId)) {
     if (r.id !== roomId) {
       r.cells = r.cells.filter((c) => !(c.x === x && c.y === y));
     }
@@ -236,7 +325,7 @@ export function paintCell(x, y, roomId = state.activeRoomId) {
   targetRoom.cells.push({ x, y });
 
   // そのマスにある家具のroomIdを更新
-  const furn = getFurnitureAt(x, y);
+  const furn = getFurnitureAt(x, y, floorId);
   if (furn) {
     furn.roomId = roomId;
   }
@@ -247,12 +336,12 @@ export function paintCell(x, y, roomId = state.activeRoomId) {
 
 export function eraseCell(x, y) {
   let changed = false;
-  for (const r of state.data.rooms) {
+  for (const r of getRoomsForFloor(state.activeFloorId)) {
     const before = r.cells.length;
     r.cells = r.cells.filter((c) => !(c.x === x && c.y === y));
     if (r.cells.length !== before) changed = true;
   }
-  const furn = getFurnitureAt(x, y);
+  const furn = getFurnitureAt(x, y, state.activeFloorId);
   if (furn) {
     furn.roomId = null;
     changed = true;
@@ -262,16 +351,17 @@ export function eraseCell(x, y) {
 }
 
 export function placeFurnitureAt(x, y, name, icon) {
-  const existing = getFurnitureAt(x, y);
+  const existing = getFurnitureAt(x, y, state.activeFloorId);
   if (existing) {
     // すでに家具がある場合は上書きではなく通知
     showToast(`このマスには「${existing.name}」があります`);
     return null;
   }
-  const room = getRoomAt(x, y);
+  const room = getRoomAt(x, y, state.activeFloorId);
   const newItem = {
     id: generateId('item'),
     type: 'furniture',
+    floorId: state.activeFloorId,
     roomId: room ? room.id : null,
     name: (name || '家具・設備').trim(),
     icon: icon || 'sparkles',
@@ -329,8 +419,9 @@ export function deleteItem(itemId) {
 }
 
 export function resetToSampleData() {
-  state.data = createSampleData();
-  state.activeRoomId = state.data.rooms[0]?.id || null;
+  state.data = migrateAppData(createSampleData());
+  state.activeFloorId = state.data.floors[0]?.id || 'floor_1';
+  state.activeRoomId = getRoomsForFloor(state.activeFloorId)[0]?.id || null;
   state.selectedTarget = null;
   notify(true);
   showToast('1LDKサンプル間取りを読み込みました');
@@ -340,8 +431,9 @@ export function importAppData(parsed) {
   if (!isValidAppData(parsed)) {
     return false;
   }
-  state.data = parsed;
-  state.activeRoomId = state.data.rooms[0]?.id || null;
+  state.data = migrateAppData(parsed);
+  state.activeFloorId = state.data.floors[0]?.id || 'floor_1';
+  state.activeRoomId = getRoomsForFloor(state.activeFloorId)[0]?.id || null;
   state.selectedTarget = null;
   notify(true);
   showToast('バックアップデータを復元しました');
