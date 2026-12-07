@@ -11,8 +11,16 @@ import {
   openAddStandaloneModal,
   renderSettingsModal
 } from './settingsModal.js';
+import { clearUrlHash, decodeDataFromShareHash } from './share.js';
 import { bindStandaloneEvents, renderStandaloneView } from './standaloneView.js';
-import { setMode, setSettingsOpen, state, subscribe } from './state.js';
+import {
+  setMode,
+  setPendingImportData,
+  setSettingsOpen,
+  showToast,
+  state,
+  subscribe
+} from './state.js';
 
 const btnModeView = document.getElementById('btn-mode-view');
 const btnModeEdit = document.getElementById('btn-mode-edit');
@@ -70,3 +78,20 @@ bindSettingsModalEvents(settingsModal, modalBackdrop);
 
 subscribe(renderAll);
 renderAll();
+
+async function checkUrlImport() {
+  if (!window.location.hash || !window.location.hash.startsWith('#import=')) return;
+  try {
+    const imported = await decodeDataFromShareHash(window.location.hash);
+    clearUrlHash();
+    if (imported) {
+      setPendingImportData(imported);
+    }
+  } catch (err) {
+    console.warn('URL import failed:', err);
+    clearUrlHash();
+    showToast(err.message || '共有URLの読み込みに失敗しました');
+  }
+}
+
+checkUrlImport();

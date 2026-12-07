@@ -21,6 +21,7 @@ export const state = {
   },
   selectedTarget: null, // { targetType: 'room' | 'item', targetId: string }
   settingsOpen: false,
+  pendingImportData: null,
   toast: null
 };
 
@@ -172,6 +173,14 @@ export function closeTargetSheet() {
 
 export function setSettingsOpen(open) {
   state.settingsOpen = open;
+  notify(false);
+}
+
+export function setPendingImportData(data) {
+  state.pendingImportData = data;
+  if (data) {
+    state.settingsOpen = true;
+  }
   notify(false);
 }
 
