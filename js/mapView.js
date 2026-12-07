@@ -131,6 +131,16 @@ export function renderMapView(gridEl) {
   const { floorRooms, floorItems, roomByKey, furnitureByKey } = buildCellLookups(state.activeFloorId);
   const labelAnchors = getRoomLabelAnchors(floorRooms, furnitureByKey);
 
+  // 編集モード時の下絵（ガイドフロア）セルセット
+  const guideCellSet = new Set();
+  if (isEdit && state.guideFloorId && state.guideFloorId !== state.activeFloorId) {
+    for (const gr of getRoomsForFloor(state.guideFloorId)) {
+      for (const c of gr.cells || []) {
+        guideCellSet.add(`${c.x},${c.y}`);
+      }
+    }
+  }
+
   // 各部屋・家具のサマリーを事前計算
   const roomSummaries = new Map();
   for (const room of floorRooms) {
@@ -176,6 +186,13 @@ export function renderMapView(gridEl) {
         if (!rightSame) styles.push(`border-right:1.5px solid ${wallColor}`);
         if (!bottomSame) styles.push(`border-bottom:1.5px solid ${wallColor}`);
         if (!leftSame) styles.push(`border-left:1.5px solid ${wallColor}`);
+      } else if (guideCellSet.has(key)) {
+        classes.push('is-guide-cell');
+        const guideWall = 'rgba(100, 116, 139, 0.45)';
+        if (!guideCellSet.has(`${x},${y - 1}`)) styles.push(`border-top:1.5px dashed ${guideWall}`);
+        if (!guideCellSet.has(`${x + 1},${y}`)) styles.push(`border-right:1.5px dashed ${guideWall}`);
+        if (!guideCellSet.has(`${x},${y + 1}`)) styles.push(`border-bottom:1.5px dashed ${guideWall}`);
+        if (!guideCellSet.has(`${x - 1},${y}`)) styles.push(`border-left:1.5px dashed ${guideWall}`);
       }
 
       let innerHtml = '';

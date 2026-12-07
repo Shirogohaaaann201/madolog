@@ -13,6 +13,7 @@ export const state = {
   mode: 'view', // 'view' | 'edit'
   editTool: 'paint', // 'paint' | 'erase' | 'furniture'
   activeFloorId: initialFloorId,
+  guideFloorId: null, // 編集モード時に下絵として表示するフロアID
   activeRoomId:
     initial.data.rooms.find((r) => r.floorId === initialFloorId)?.id || null,
   furnitureDraft: {
@@ -77,8 +78,16 @@ export function setActiveFloorId(floorId) {
   if (!state.data.floors.some((f) => f.id === floorId)) return;
   state.activeFloorId = floorId;
   state.selectedTarget = null;
+  if (state.guideFloorId === floorId) {
+    state.guideFloorId = null;
+  }
   const floorRooms = getRoomsForFloor(floorId);
   state.activeRoomId = floorRooms[0]?.id || null;
+  notify(false);
+}
+
+export function setGuideFloorId(floorId) {
+  state.guideFloorId = floorId || null;
   notify(false);
 }
 
@@ -87,6 +96,7 @@ export function addFloor(customName) {
   const nextNum = floors.length + 1;
   const name = (customName || `${nextNum}階`).trim();
   const maxOrder = floors.reduce((m, f) => Math.max(m, f.order || 0), 0);
+  const prevFloorId = state.activeFloorId;
   const newFloor = {
     id: generateId('floor'),
     name,
@@ -94,11 +104,115 @@ export function addFloor(customName) {
   };
   floors.push(newFloor);
   state.activeFloorId = newFloor.id;
+  state.guideFloorId = prevFloorId || floors[0]?.id || null;
   state.activeRoomId = null;
   state.selectedTarget = null;
   notify(true);
   showToast(`「${name}」を追加しました`);
   return newFloor;
+}
+
+/**
+ * 他フロアの間取りを現在のフロアへコピーする
+ * @param {string} sourceFloorId コピー元フロアID
+ * @param {'outline' | 'rooms'} copyMode 'outline': 外枠だけ1つの部屋としてコピー / 'rooms': 部屋割り・設定（タスク雛形）もコピー
+ */
+export function copyFloorLayout(sourceFloorId, copyMode = 'outline') {
+  const targetFloorId = state.activeFloorId;
+  if (!sourceFloorId || sourceFloorId === targetFloorId) return;
+
+  const sourceRooms = getRoomsForFloor(sourceFloorId);
+  const allCells = [];
+  const seen = new Set();
+  for (const r of sourceRooms) {
+    for (const c of r.cells || []) {
+      const key = `${c.x},${c.y}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        allCells.push({ x: c.x, y: c.y });
+      }
+    }
+  }
+
+  if (allCells.length === 0) {
+    showToast('コピー元のフロアに間取りがありません');
+    return;
+  }
+
+  // コピー先フロアの既存部屋・部屋タスクを置き換え（家具は残す）
+  const oldRoomIds = new Set(getRoomsForFloor(targetFloorId).map((r) => r.id));
+  state.data.rooms = state.data.rooms.filter((r) => r.floorId !== targetFloorId);
+  state.data.tasks = state.data.tasks.filter(
+    (t) => !(t.targetType === 'room' && oldRoomIds.has(t.targetId))
+  );
+
+  if (copyMode === 'outline') {
+    const targetFloor = state.data.floors.find((f) => f.id === targetFloorId);
+    const newRoom = {
+      id: generateId('room'),
+      floorId: targetFloorId,
+      name: `${targetFloor?.name || 'フロア'}エリア`,
+      color: ROOM_COLORS[0].value,
+      cells: allCells
+    };
+    state.data.rooms.push(newRoom);
+    state.activeRoomId = newRoom.id;
+    // 既存家具のroomId紐付けを更新
+    for (const item of getFurnitureForFloor(targetFloorId)) {
+      if (item.position && seen.has(`${item.position.x},${item.position.y}`)) {
+        item.roomId = newRoom.id;
+      }
+    }
+    notify(true);
+    showToast('外枠の形をコピーしました');
+    return;
+  }
+
+  // 'rooms' モード: 部屋ごとの名前・色・セル・部屋タスク雛形をコピー
+  const newRoomByCell = new Map();
+  let firstNewRoomId = null;
+
+  for (const srcRoom of sourceRooms) {
+    if (!srcRoom.cells || srcRoom.cells.length === 0) continue;
+    const newRoomId = generateId('room');
+    if (!firstNewRoomId) firstNewRoomId = newRoomId;
+
+    const clonedCells = srcRoom.cells.map((c) => {
+      newRoomByCell.set(`${c.x},${c.y}`, newRoomId);
+      return { x: c.x, y: c.y };
+    });
+
+    state.data.rooms.push({
+      id: newRoomId,
+      floorId: targetFloorId,
+      name: srcRoom.name,
+      color: srcRoom.color,
+      cells: clonedCells
+    });
+
+    const srcTasks = getTasksForTarget('room', srcRoom.id);
+    for (const t of srcTasks) {
+      state.data.tasks.push({
+        id: generateId('task'),
+        targetType: 'room',
+        targetId: newRoomId,
+        title: t.title,
+        recommendedSpanDays: t.recommendedSpanDays ?? null,
+        lastDoneAt: null,
+        history: []
+      });
+    }
+  }
+
+  for (const item of getFurnitureForFloor(targetFloorId)) {
+    if (item.position) {
+      item.roomId = newRoomByCell.get(`${item.position.x},${item.position.y}`) || null;
+    }
+  }
+
+  state.activeRoomId = firstNewRoomId;
+  notify(true);
+  showToast('部屋構成とメンテナンス項目をコピーしました');
 }
 
 export function updateFloor(floorId, patch) {

@@ -465,6 +465,10 @@ button {
   cursor: pointer;
 }
 
+.grid-cell.is-guide-cell {
+  background-color: rgba(148, 163, 184, 0.11);
+}
+
 .grid-cell.has-room:hover {
   filter: brightness(0.97);
 }

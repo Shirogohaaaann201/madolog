@@ -1,12 +1,14 @@
 import { FURNITURE_ICON_KEYS, ICON_DEFINITIONS, renderIconSvg } from './icons.js';
 import {
   addRoom,
+  copyFloorLayout,
   deleteFloor,
   deleteRoom,
   getRoomsForFloor,
   setActiveRoomId,
   setEditTool,
   setFurnitureDraft,
+  setGuideFloorId,
   state,
   updateFloor,
   updateRoom
@@ -105,6 +107,39 @@ export function renderEditorPanel(panelEl) {
     `;
   }
 
+  const otherFloors = (state.data.floors || []).filter(
+    (f) => f.id !== state.activeFloorId
+  );
+
+  const floorAssistHtml =
+    otherFloors.length > 0
+      ? `
+        <div class="editor-subform" style="justify-content:space-between;">
+          <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px;">
+            <span style="font-weight:600;">下絵ガイド:</span>
+            <select id="guide-floor-select" aria-label="下絵ガイドフロア">
+              <option value="">なし</option>
+              ${otherFloors
+                .map(
+                  (f) =>
+                    `<option value="${escapeHtml(f.id)}" ${state.guideFloorId === f.id ? 'selected' : ''}>${escapeHtml(f.name)}を薄く表示</option>`
+                )
+                .join('')}
+            </select>
+          </div>
+          <div style="display:flex; flex-wrap:wrap; align-items:center; gap:5px;">
+            <select id="copy-source-floor" aria-label="コピー元フロア">
+              ${otherFloors
+                .map((f) => `<option value="${escapeHtml(f.id)}">${escapeHtml(f.name)}から</option>`)
+                .join('')}
+            </select>
+            <button type="button" class="btn-secondary-sm" data-action="copy-floor-outline" title="敷地の外枠の形だけ1つの部屋としてコピー">外枠だけコピー</button>
+            <button type="button" class="btn-secondary-sm" data-action="copy-floor-rooms" title="部屋割り・名前・色・掃除項目もまとめてコピー">部屋・項目ごとコピー</button>
+          </div>
+        </div>
+      `
+      : '';
+
   const floorControlsHtml = activeFloor
     ? `
       <div class="editor-subform" style="justify-content:space-between;">
@@ -114,6 +149,7 @@ export function renderEditorPanel(panelEl) {
         </div>
         ${state.data.floors.length > 1 ? `<button type="button" class="btn-danger-ghost" data-action="delete-active-floor">このフロアを削除</button>` : ''}
       </div>
+      ${floorAssistHtml}
     `
     : '';
 
@@ -160,6 +196,12 @@ export function bindEditorPanelEvents(panelEl) {
       deleteRoom(state.activeRoomId);
     } else if (action === 'delete-active-floor' && state.activeFloorId) {
       deleteFloor(state.activeFloorId);
+    } else if (action === 'copy-floor-outline' || action === 'copy-floor-rooms') {
+      const selectEl = panelEl.querySelector('#copy-source-floor');
+      const sourceId = selectEl?.value;
+      if (sourceId) {
+        copyFloorLayout(sourceId, action === 'copy-floor-outline' ? 'outline' : 'rooms');
+      }
     } else if (action === 'pick-furniture-icon') {
       const iconKey = btn.dataset.icon;
       const label = ICON_DEFINITIONS[iconKey]?.label || state.furnitureDraft.name;
@@ -172,6 +214,8 @@ export function bindEditorPanelEvents(panelEl) {
       updateRoom(state.activeRoomId, { name: e.target.value });
     } else if (e.target.id === 'edit-floor-name' && state.activeFloorId) {
       updateFloor(state.activeFloorId, { name: e.target.value });
+    } else if (e.target.id === 'guide-floor-select') {
+      setGuideFloorId(e.target.value || null);
     }
   });
 
