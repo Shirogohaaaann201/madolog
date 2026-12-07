@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>マドログ | 空間連動型メンテナンス・ログ</title>
+  <meta name="description" content="パズルのように組んだ間取り図と家具・設備で、中スパンの掃除やメンテナンスの経過時間を直感的に把握できるログアプリ。" />
+  <link rel="stylesheet" href="./css/style.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- 上部ヘッダー -->
+    <header class="app-header">
+      <div class="header-brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        </div>
+        <div>
+          <h1 class="brand-title">マドログ</h1>
+          <p class="brand-subtitle">MadoLog</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <div class="mode-switch" role="tablist" aria-label="表示モード切替">
+          <button type="button" id="btn-mode-view" class="mode-btn is-active" role="tab" aria-selected="true">
+            閲覧・記録
+          </button>
+          <button type="button" id="btn-mode-edit" class="mode-btn" role="tab" aria-selected="false">
+            間取り編集
+          </button>
+        </div>
+
+        <button type="button" id="btn-settings" class="icon-btn" aria-label="設定・バックアップ" title="設定・バックアップ">
+          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- ステータス凡例 / 編集パレット -->
+    <section id="editor-panel" class="editor-panel hidden" aria-label="間取り編集パレット"></section>
+
+    <main class="main-content">
+      <!-- 凡例バー（閲覧モード） -->
+      <div id="legend-bar" class="legend-bar">
+        <span class="legend-hint">部屋や家具をタップして記録</span>
+        <div class="legend-pills">
+          <span class="legend-pill status-fresh">余裕あり</span>
+          <span class="legend-pill status-aging">半分経過</span>
+          <span class="legend-pill status-due">そろそろかも</span>
+        </div>
+      </div>
+
+      <!-- 間取りマップエリア -->
+      <section class="map-section" aria-label="間取りマップ">
+        <div id="map-viewport" class="map-viewport">
+          <div id="floor-grid" class="floor-grid"></div>
+        </div>
+      </section>
+
+      <!-- 欄外エリア（空間外のフリー枠） -->
+      <section class="standalone-section" aria-label="空間外のメンテナンス">
+        <div class="section-header">
+          <div>
+            <h2 class="section-title">空間外のメンテナンス</h2>
+            <p class="section-desc">散髪・検診・洗車など、部屋に属さない定期ログ</p>
+          </div>
+          <button type="button" id="btn-add-standalone" class="btn-secondary-sm">+ 追加</button>
+        </div>
+        <div id="standalone-grid" class="standalone-grid"></div>
+      </section>
+    </main>
+
+    <!-- 詳細・記録ボトムシート -->
+    <div id="sheet-backdrop" class="backdrop hidden" aria-hidden="true"></div>
+    <aside id="bottom-sheet" class="bottom-sheet hidden" role="dialog" aria-modal="true" aria-labelledby="sheet-title"></aside>
+
+    <!-- 設定・バックアップモーダル -->
+    <div id="modal-backdrop" class="backdrop hidden" aria-hidden="true"></div>
+    <div id="settings-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title"></div>
+
+    <!-- トースト通知 -->
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>

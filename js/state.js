@@ -1,0 +1,349 @@
+import { createSampleData } from './sampleData.js';
+import { isValidAppData, loadData, saveData } from './storage.js';
+import { generateId, ROOM_COLORS } from './utils.js';
+
+const listeners = new Set();
+
+const initial = loadData();
+
+export const state = {
+  data: initial.data,
+  isFirstLaunch: initial.isFirstLaunch,
+  mode: 'view', // 'view' | 'edit'
+  editTool: 'paint', // 'paint' | 'erase' | 'furniture'
+  activeRoomId: initial.data.rooms[0]?.id || null,
+  furnitureDraft: {
+    name: '新しい家具',
+    icon: 'sparkles'
+  },
+  selectedTarget: null, // { targetType: 'room' | 'item', targetId: string }
+  settingsOpen: false,
+  toast: null
+};
+
+let toastTimer = null;
+
+export function subscribe(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+export function notify(persist = false) {
+  if (persist) {
+    saveData(state.data);
+  }
+  for (const fn of listeners) {
+    fn(state);
+  }
+}
+
+export function showToast(message) {
+  state.toast = message;
+  if (toastTimer) clearTimeout(toastTimer);
+  notify(false);
+  toastTimer = setTimeout(() => {
+    state.toast = null;
+    notify(false);
+  }, 2400);
+}
+
+export function setMode(mode) {
+  state.mode = mode;
+  if (mode === 'edit') {
+    state.selectedTarget = null;
+    if (!state.activeRoomId && state.data.rooms.length > 0) {
+      state.activeRoomId = state.data.rooms[0].id;
+    }
+  }
+  notify(false);
+}
+
+export function setEditTool(tool) {
+  state.editTool = tool;
+  notify(false);
+}
+
+export function setActiveRoomId(roomId) {
+  state.activeRoomId = roomId;
+  state.editTool = 'paint';
+  notify(false);
+}
+
+export function setFurnitureDraft(patch) {
+  state.furnitureDraft = { ...state.furnitureDraft, ...patch };
+  notify(false);
+}
+
+export function openTargetSheet(targetType, targetId) {
+  state.selectedTarget = { targetType, targetId };
+  notify(false);
+}
+
+export function closeTargetSheet() {
+  state.selectedTarget = null;
+  notify(false);
+}
+
+export function setSettingsOpen(open) {
+  state.settingsOpen = open;
+  notify(false);
+}
+
+export function getRoomAt(x, y) {
+  return state.data.rooms.find((r) =>
+    r.cells.some((c) => c.x === x && c.y === y)
+  ) || null;
+}
+
+export function getFurnitureAt(x, y) {
+  return state.data.items.find(
+    (item) =>
+      item.type === 'furniture' &&
+      item.position &&
+      item.position.x === x &&
+      item.position.y === y
+  ) || null;
+}
+
+export function getTasksForTarget(targetType, targetId) {
+  return state.data.tasks.filter(
+    (t) => t.targetType === targetType && t.targetId === targetId
+  );
+}
+
+// --- タスク操作 ---
+
+export function completeTask(taskId, dateIso = new Date().toISOString(), note = '') {
+  const task = state.data.tasks.find((t) => t.id === taskId);
+  if (!task) return;
+
+  const entry = { doneAt: dateIso, note: note.trim() };
+  task.history = Array.isArray(task.history) ? [entry, ...task.history] : [entry];
+  // 履歴を新しい順にソートし、最新をlastDoneAtにする
+  task.history.sort((a, b) => new Date(b.doneAt) - new Date(a.doneAt));
+  task.lastDoneAt = task.history[0]?.doneAt || dateIso;
+
+  notify(true);
+  showToast(`「${task.title}」を記録しました`);
+}
+
+export function addTask(targetType, targetId, title, recommendedSpanDays) {
+  const cleanTitle = title.trim();
+  if (!cleanTitle) return null;
+
+  const newTask = {
+    id: generateId('task'),
+    targetType,
+    targetId,
+    title: cleanTitle,
+    recommendedSpanDays:
+      recommendedSpanDays && Number(recommendedSpanDays) > 0
+        ? Number(recommendedSpanDays)
+        : null,
+    lastDoneAt: null,
+    history: []
+  };
+  state.data.tasks.push(newTask);
+  notify(true);
+  showToast(`「${cleanTitle}」を追加しました`);
+  return newTask;
+}
+
+export function updateTask(taskId, patch) {
+  const task = state.data.tasks.find((t) => t.id === taskId);
+  if (!task) return;
+  if (typeof patch.title === 'string' && patch.title.trim()) {
+    task.title = patch.title.trim();
+  }
+  if ('recommendedSpanDays' in patch) {
+    task.recommendedSpanDays =
+      patch.recommendedSpanDays && Number(patch.recommendedSpanDays) > 0
+        ? Number(patch.recommendedSpanDays)
+        : null;
+  }
+  notify(true);
+}
+
+export function deleteTask(taskId) {
+  state.data.tasks = state.data.tasks.filter((t) => t.id !== taskId);
+  notify(true);
+  showToast('項目を削除しました');
+}
+
+// --- 部屋・マップ編集 ---
+
+export function addRoom(name, color) {
+  const cleanName = name.trim() || '新しい部屋';
+  const room = {
+    id: generateId('room'),
+    name: cleanName,
+    color: color || ROOM_COLORS[state.data.rooms.length % ROOM_COLORS.length].value,
+    cells: []
+  };
+  state.data.rooms.push(room);
+  state.activeRoomId = room.id;
+  state.editTool = 'paint';
+  notify(true);
+  return room;
+}
+
+export function updateRoom(roomId, patch) {
+  const room = state.data.rooms.find((r) => r.id === roomId);
+  if (!room) return;
+  if (typeof patch.name === 'string' && patch.name.trim()) {
+    room.name = patch.name.trim();
+  }
+  if (typeof patch.color === 'string') {
+    room.color = patch.color;
+  }
+  notify(true);
+}
+
+export function deleteRoom(roomId) {
+  state.data.rooms = state.data.rooms.filter((r) => r.id !== roomId);
+  // 部屋に紐づくタスクを削除、家具はroomIdをnullに
+  state.data.tasks = state.data.tasks.filter(
+    (t) => !(t.targetType === 'room' && t.targetId === roomId)
+  );
+  state.data.items.forEach((item) => {
+    if (item.roomId === roomId) {
+      item.roomId = null;
+    }
+  });
+  if (state.activeRoomId === roomId) {
+    state.activeRoomId = state.data.rooms[0]?.id || null;
+  }
+  notify(true);
+  showToast('部屋を削除しました');
+}
+
+export function paintCell(x, y, roomId = state.activeRoomId) {
+  if (!roomId) return false;
+  const targetRoom = state.data.rooms.find((r) => r.id === roomId);
+  if (!targetRoom) return false;
+
+  // すでにこの部屋に塗られている場合はスキップ
+  if (targetRoom.cells.some((c) => c.x === x && c.y === y)) {
+    return false;
+  }
+
+  // 他の部屋から該当セルを除去
+  for (const r of state.data.rooms) {
+    if (r.id !== roomId) {
+      r.cells = r.cells.filter((c) => !(c.x === x && c.y === y));
+    }
+  }
+  targetRoom.cells.push({ x, y });
+
+  // そのマスにある家具のroomIdを更新
+  const furn = getFurnitureAt(x, y);
+  if (furn) {
+    furn.roomId = roomId;
+  }
+
+  notify(true);
+  return true;
+}
+
+export function eraseCell(x, y) {
+  let changed = false;
+  for (const r of state.data.rooms) {
+    const before = r.cells.length;
+    r.cells = r.cells.filter((c) => !(c.x === x && c.y === y));
+    if (r.cells.length !== before) changed = true;
+  }
+  const furn = getFurnitureAt(x, y);
+  if (furn) {
+    furn.roomId = null;
+    changed = true;
+  }
+  if (changed) notify(true);
+  return changed;
+}
+
+export function placeFurnitureAt(x, y, name, icon) {
+  const existing = getFurnitureAt(x, y);
+  if (existing) {
+    // すでに家具がある場合は上書きではなく通知
+    showToast(`このマスには「${existing.name}」があります`);
+    return null;
+  }
+  const room = getRoomAt(x, y);
+  const newItem = {
+    id: generateId('item'),
+    type: 'furniture',
+    roomId: room ? room.id : null,
+    name: (name || '家具・設備').trim(),
+    icon: icon || 'sparkles',
+    position: { x, y }
+  };
+  state.data.items.push(newItem);
+  notify(true);
+  showToast(`「${newItem.name}」を配置しました`);
+  return newItem;
+}
+
+export function addStandaloneItem(name, icon) {
+  const cleanName = (name || '').trim();
+  if (!cleanName) return null;
+  const maxOrder = state.data.items
+    .filter((i) => i.type === 'standalone')
+    .reduce((max, i) => Math.max(max, i.order || 0), 0);
+
+  const newItem = {
+    id: generateId('item'),
+    type: 'standalone',
+    roomId: null,
+    name: cleanName,
+    icon: icon || 'sparkles',
+    order: maxOrder + 1
+  };
+  state.data.items.push(newItem);
+  notify(true);
+  showToast(`「${cleanName}」を追加しました`);
+  return newItem;
+}
+
+export function updateItem(itemId, patch) {
+  const item = state.data.items.find((i) => i.id === itemId);
+  if (!item) return;
+  if (typeof patch.name === 'string' && patch.name.trim()) {
+    item.name = patch.name.trim();
+  }
+  if (typeof patch.icon === 'string') {
+    item.icon = patch.icon;
+  }
+  notify(true);
+}
+
+export function deleteItem(itemId) {
+  state.data.items = state.data.items.filter((i) => i.id !== itemId);
+  state.data.tasks = state.data.tasks.filter(
+    (t) => !(t.targetType === 'item' && t.targetId === itemId)
+  );
+  if (state.selectedTarget?.targetType === 'item' && state.selectedTarget?.targetId === itemId) {
+    state.selectedTarget = null;
+  }
+  notify(true);
+  showToast('アイテムを削除しました');
+}
+
+export function resetToSampleData() {
+  state.data = createSampleData();
+  state.activeRoomId = state.data.rooms[0]?.id || null;
+  state.selectedTarget = null;
+  notify(true);
+  showToast('1LDKサンプル間取りを読み込みました');
+}
+
+export function importAppData(parsed) {
+  if (!isValidAppData(parsed)) {
+    return false;
+  }
+  state.data = parsed;
+  state.activeRoomId = state.data.rooms[0]?.id || null;
+  state.selectedTarget = null;
+  notify(true);
+  showToast('バックアップデータを復元しました');
+  return true;
+}
